@@ -58,6 +58,7 @@ class MixinTargetsTest {
     private static final String SHADOW = "Lorg/spongepowered/asm/mixin/Shadow;";
     private static final String ACCESSOR = "Lorg/spongepowered/asm/mixin/gen/Accessor;";
     private static final String COMPAT_MIXIN = "Lcom/crazylimits/shared_resources/compat/CompatMixin;";
+    private static final String MODIFY_EXPRESSION_VALUE = "Lcom/llamalad7/mixinextras/injector/ModifyExpressionValue;";
     private static final Set<String> INJECTORS = Set.of(
             "Lorg/spongepowered/asm/mixin/injection/Inject;",
             "Lorg/spongepowered/asm/mixin/injection/ModifyArg;",
@@ -222,6 +223,9 @@ class MixinTargetsTest {
 
         for (AnnotationNode at : ats(value(injector, "at"))) {
             verifyAt(label, at, methods, problems);
+            if (injector.desc.equals(MODIFY_EXPRESSION_VALUE)) {
+                verifyProducesValue(label, at, methods, problems);
+            }
         }
         Object slice = value(injector, "slice");
         if (slice instanceof AnnotationNode) {
@@ -236,9 +240,10 @@ class MixinTargetsTest {
         String point = (String) value(at, "value");
         String target = (String) value(at, "target");
         Integer ordinal = (Integer) value(at, "ordinal");
+        Integer opcode = (Integer) value(at, "opcode");
         int count = 0;
         for (MethodNode method : methods) {
-            count += countMatches(point, target, stringArgs(at), method);
+            count += countMatches(point, target, stringArgs(at), opcode, method);
         }
         if (count < 0) return; // Not an injection point we can check
 
@@ -250,9 +255,46 @@ class MixinTargetsTest {
     }
 
     /**
+     * Mixin refuses the whole mixin if any matched instruction of a @ModifyExpressionValue has no value,
+     * like a field write or a void call.
+     */
+    private static void verifyProducesValue(String label, AnnotationNode at, List<MethodNode> methods, List<String> problems) {
+        String point = (String) value(at, "value");
+        if (!point.equals("FIELD") && !point.equals("INVOKE")) return;
+        MemberRef ref = MemberRef.parse((String) value(at, "target"));
+        Integer opcode = (Integer) value(at, "opcode");
+        for (MethodNode method : methods) {
+            for (AbstractInsnNode insn : method.instructions) {
+                if (!matchesMember(insn, point, ref, opcode)) continue;
+                int op = insn.getOpcode();
+                boolean noValue = op == Opcodes.PUTFIELD || op == Opcodes.PUTSTATIC
+                        || (insn instanceof MethodInsnNode && Type.getReturnType(((MethodInsnNode) insn).desc) == Type.VOID_TYPE);
+                if (noValue) {
+                    problems.add(label + ": @At(" + point + ") " + ref.name + " matches an instruction without a value in "
+                            + method.name + ", narrow it with opcode");
+                }
+            }
+        }
+    }
+
+    private static boolean matchesMember(AbstractInsnNode insn, String point, MemberRef ref, Integer opcode) {
+        if (opcode != null && opcode >= 0 && insn.getOpcode() != opcode) return false;
+        if (point.equals("FIELD")) {
+            return insn instanceof FieldInsnNode
+                    && ((FieldInsnNode) insn).owner.equals(ref.owner)
+                    && ((FieldInsnNode) insn).name.equals(ref.name)
+                    && ((FieldInsnNode) insn).desc.equals(ref.desc);
+        }
+        return insn instanceof MethodInsnNode
+                && ((MethodInsnNode) insn).owner.equals(ref.owner)
+                && ((MethodInsnNode) insn).name.equals(ref.name)
+                && ((MethodInsnNode) insn).desc.equals(ref.desc);
+    }
+
+    /**
      * How often an injection point matches in a method, or -1 when it can't be checked statically.
      */
-    private static int countMatches(String point, String target, List<String> args, MethodNode method) {
+    private static int countMatches(String point, String target, List<String> args, Integer opcode, MethodNode method) {
         switch (point) {
             case "HEAD":
             case "TAIL":
@@ -263,17 +305,11 @@ class MixinTargetsTest {
             case "INVOKE":
             case "INVOKE_ASSIGN": {
                 MemberRef ref = MemberRef.parse(target);
-                return count(method, insn -> insn instanceof MethodInsnNode
-                        && ((MethodInsnNode) insn).owner.equals(ref.owner)
-                        && ((MethodInsnNode) insn).name.equals(ref.name)
-                        && ((MethodInsnNode) insn).desc.equals(ref.desc));
+                return count(method, insn -> matchesMember(insn, "INVOKE", ref, opcode));
             }
             case "FIELD": {
                 MemberRef ref = MemberRef.parse(target);
-                return count(method, insn -> insn instanceof FieldInsnNode
-                        && ((FieldInsnNode) insn).owner.equals(ref.owner)
-                        && ((FieldInsnNode) insn).name.equals(ref.name)
-                        && ((FieldInsnNode) insn).desc.equals(ref.desc));
+                return count(method, insn -> matchesMember(insn, "FIELD", ref, opcode));
             }
             case "NEW": {
                 if (target.startsWith("(")) {
@@ -311,8 +347,9 @@ class MixinTargetsTest {
         String name = paren >= 0 ? selector.substring(0, paren) : selector;
         String desc = paren >= 0 ? selector.substring(paren) : null;
         for (MethodNode method : target.methods) {
+            // Fabric's Mixin lets "*" match constructors too, so check them as well
             boolean nameMatches = name.equals("*")
-                    ? !method.name.equals("<init>") && !method.name.equals("<clinit>")
+                    ? !method.name.equals("<clinit>")
                     : method.name.equals(name);
             if (nameMatches && (desc == null || method.desc.equals(desc))) {
                 matched.add(method);
