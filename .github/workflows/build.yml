@@ -13,6 +13,10 @@ on:
         description: Also launch every version in game and check each feature
         type: boolean
         default: true
+      minecraft:
+        description: Versions to launch, as a JSON list
+        type: string
+        default: '["1.20.1", "1.21.1", "1.21.4", "1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"]'
 
 jobs:
   build:
@@ -57,11 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        minecraft: ['1.21.1', '1.21.4', '1.21.11', '26.1.2', '26.2', '26.3', '26.4.1']
-        loaders: ['fabric neoforge forge']
-        include:
-          - minecraft: '1.20.1'
-            loaders: fabric forge
+        minecraft: ${{ fromJSON(inputs.minecraft) }}
     steps:
       - name: checkout repository
         uses: actions/checkout@v4
@@ -78,15 +78,21 @@ jobs:
       # A download cut off on an earlier run can leave an empty file in ForgeGradle's cache, which then fails every run
       - name: remove broken downloads from the cache
         run: find ~/.gradle/caches/minecraftforge -type f -size 0 -print -delete 2>/dev/null || true
+      # 26.3+ renders with Vulkan or OpenGL through SDL, lavapipe is Mesa's software Vulkan driver
       - name: install virtual display
-        run: sudo apt-get update && sudo apt-get install -y xvfb mesa-utils
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb mesa-utils mesa-vulkan-drivers vulkan-tools
+          xvfb-run -a -s "-screen 0 1280x720x24" vulkaninfo --summary
       - name: self-test in game
+        # Without a working graphics driver the game waits forever on an error dialog
+        timeout-minutes: 60
         env:
           MINECRAFT: ${{ matrix.minecraft }}
-          LOADERS: ${{ matrix.loaders }}
         run: |
+          loaders="fabric neoforge forge"
+          if [ "$MINECRAFT" = 1.20.1 ]; then loaders="fabric forge"; fi
           tasks=()
-          for loader in $LOADERS; do tasks+=(":$MINECRAFT-$loader:runClient"); done
+          for loader in $loaders; do tasks+=(":$MINECRAFT-$loader:runClient"); done
           xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew "${tasks[@]}" -PsharedResources.selfTest --continue
       - name: capture game logs
         if: always()
