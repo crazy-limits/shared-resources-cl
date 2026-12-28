@@ -10,7 +10,7 @@
 > **This is a fork** of [Shared Resources](https://github.com/enjarai/shared-resources) by
 > [enjarai](https://github.com/enjarai), maintained at
 > [crazy-limits/shared-resources-cl](https://github.com/crazy-limits/shared-resources-cl).
-> It ports the mod to NeoForge and Forge and to Minecraft 26.1–26.3. All credit for the mod itself
+> It ports the mod to NeoForge and Forge and to Minecraft 26.1–26.4. All credit for the mod itself
 > goes to the original authors. The official releases are on
 > [Modrinth](https://modrinth.com/mod/shared-resources) and
 > [CurseForge](https://www.curseforge.com/minecraft/mc-mods/shared-resources).
@@ -40,7 +40,7 @@ Currently supported game files/directories:
 - Skin Presets (via SkinShuffle)
 - World Map Data (via Xaero's World Map, Fabric only)
 
-Available for Fabric, NeoForge and Forge on Minecraft 1.20.1, 1.21.1, 1.21.4, 1.21.11, 26.1, 26.2 and 26.3
+Available for Fabric, NeoForge and Forge on Minecraft 1.20.1, 1.21.1, 1.21.4, 1.21.11, 26.1, 26.2, 26.3 and 26.4.1
 (NeoForge from 1.21.1). The in-game config screen needs [Cloth Config](https://modrinth.com/mod/cloth-config),
 without it the config is edited in `config/shared-resources.json`. Cloth Config isn't released for Forge after 1.21.4.
 
@@ -135,7 +135,7 @@ Gradle runs on Java 25. JDKs 17 and 21 are needed for 1.20.1 and 1.21.x, and are
 ./gradlew buildAll                    # build everything
 ./gradlew collectAll                  # build everything and copy the jars to build/libs/{mod version}/
 ./gradlew :1.21.11-fabric:build       # build one target
-./gradlew :26.3-neoforge:runClient    # run one target, each gets its own run/{target} directory
+./gradlew :26.4.1-neoforge:runClient  # run one target, each gets its own run/{target} directory
 ```
 
 ### Tests
@@ -152,7 +152,8 @@ Gradle runs on Java 25. JDKs 17 and 21 are needed for 1.20.1 and 1.21.x, and are
   and changed call sites at build time.
 - **The self-test** launches the game with every resource shared into `run/selftest/{target}/global`,
   checks options (including unknown options surviving), saves, resource packs, data packs, servers,
-  hotbars, screenshots and (on Fabric) the config folder, then quits. The build fails if any check does.
+  hotbars, screenshots and (on Fabric) the config folder, then quits. Files that were already in the shared and
+  local folders must still be there, unchanged. The build fails if any check does.
   Mod compat (Iris, Litematica, ...) isn't covered, those mods aren't installed in the test game.
 
 `.sc_active_version` picks the version the IDE and the sources on disk are switched to.
@@ -211,7 +212,7 @@ This fork is distributed under the same license as the original.
 As required by the LGPLv3, this is a modified version of Shared Resources.
 The original copyright belongs to its authors, the changes are by crazy-limits (2026):
 
-- Ported to NeoForge and Forge next to Fabric, and to Minecraft 1.21.11 and 26.1–26.3
+- Ported to NeoForge and Forge next to Fabric, and to Minecraft 1.21.11 and 26.1–26.4
 - Moved from Yarn to Mojang's official mappings, with a Stonecutter multi-version build
 - Moved the code from `nl.enjarai.shared_resources` to `com.crazylimits.shared_resources`
 - Folded the API into the main mod, made Cloth Config optional and dropped Cicada

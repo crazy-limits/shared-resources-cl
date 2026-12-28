@@ -90,10 +90,13 @@ public class DirectoryConfigEntry extends AbstractConfigListEntry<Path> {
     }
 
     @Override
-    //? if >=26.1 {
-    public void extractRenderState(GuiGraphicsExtractor context, int index, int y, int x, int entryWidth, int entryHeight, int mouseX, int mouseY, boolean isHovered, float delta) {
+    //? if >=26.4 {
+    public void extractRenderState(GuiGraphicsExtractor context, int index, int y, int x, int entryWidth, int entryHeight, boolean isHovered) {
+        super.extractRenderState(context, index, y, x, entryWidth, entryHeight, isHovered);
+    //?} elif >=26.1 {
+    /*public void extractRenderState(GuiGraphicsExtractor context, int index, int y, int x, int entryWidth, int entryHeight, int mouseX, int mouseY, boolean isHovered, float delta) {
         super.extractRenderState(context, index, y, x, entryWidth, entryHeight, mouseX, mouseY, isHovered, delta);
-    //?} else {
+    *///?} else {
     /*public void render(GuiGraphics context, int index, int y, int x, int entryWidth, int entryHeight, int mouseX, int mouseY, boolean isHovered, float delta) {
         super.render(context, index, y, x, entryWidth, entryHeight, mouseX, mouseY, isHovered, delta);
     *///?}
@@ -109,9 +112,11 @@ public class DirectoryConfigEntry extends AbstractConfigListEntry<Path> {
         resetButton.active = isEditable() && getDefaultValue().isPresent() && !defaultValue.equals(path.get());
 
         for (AbstractWidget widget : widgets) {
-            //? if >=26.1 {
-            widget.extractRenderState(context, mouseX, mouseY, delta);
-            //?} else
+            //? if >=26.4 {
+            widget.extractRenderState(context);
+            //?} elif >=26.1 {
+            /*widget.extractRenderState(context, mouseX, mouseY, delta);
+            *///?} else
             //widget.render(context, mouseX, mouseY, delta);
         }
     }
