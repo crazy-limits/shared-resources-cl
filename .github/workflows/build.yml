@@ -1,6 +1,6 @@
 # Builds and tests every Minecraft version and loader combination when a version tag (like 1.10.0) is pushed,
 # or when started by hand. Branch pushes and pull requests don't build.
-# The in-game self-test launches 20 clients, so it only runs when started by hand.
+# The in-game self-test launches 23 clients, so it only runs when started by hand.
 
 name: build
 on:
@@ -52,8 +52,16 @@ jobs:
 
   selftest:
     if: github.event_name == 'workflow_dispatch' && inputs.selftest
-    needs: build
     runs-on: ubuntu-24.04
+    # One machine per Minecraft version, each launches its loaders one at a time
+    strategy:
+      fail-fast: false
+      matrix:
+        minecraft: ['1.21.1', '1.21.4', '1.21.11', '26.1.2', '26.2', '26.3', '26.4.1']
+        loaders: ['fabric neoforge forge']
+        include:
+          - minecraft: '1.20.1'
+            loaders: fabric forge
     steps:
       - name: checkout repository
         uses: actions/checkout@v4
@@ -73,12 +81,18 @@ jobs:
       - name: install virtual display
         run: sudo apt-get update && sudo apt-get install -y xvfb mesa-utils
       - name: self-test in game
-        run: xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew selfTestAll -PsharedResources.selfTest --continue
+        env:
+          MINECRAFT: ${{ matrix.minecraft }}
+          LOADERS: ${{ matrix.loaders }}
+        run: |
+          tasks=()
+          for loader in $LOADERS; do tasks+=(":$MINECRAFT-$loader:runClient"); done
+          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew "${tasks[@]}" -PsharedResources.selfTest --continue
       - name: capture game logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: selftest-logs
+          name: selftest-logs-${{ matrix.minecraft }}
           path: |
             run/selftest/*/logs/
             run/selftest/*/selftest-report.json
