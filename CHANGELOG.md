@@ -1,6 +1,7 @@
-- Now available for NeoForge and Forge, next to Fabric.
-- Added support for Minecraft 1.21.11, 26.1, 26.2 and 26.3.
-- Supported versions are now 1.20.1, 1.21.1, 1.21.4, 1.21.11, 26.1, 26.2 and 26.3.
-- Cloth Config is now optional, it's only needed for the config screen.
-- Cicada is no longer required.
-- The API is now part of the main mod instead of a separate jar.
+### Features
+- Support Minecraft 26.4.1
+
+### Fixes
+- Resource pack screen crashing on Minecraft 26.3
+- Keep a backup of the config and restore it when the file is damaged
+- Use local files when the shared folder can't be reached
