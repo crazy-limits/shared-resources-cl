@@ -88,6 +88,8 @@ jobs:
         timeout-minutes: 60
         env:
           MINECRAFT: ${{ matrix.minecraft }}
+          # 26.4+ skips software Vulkan drivers unless this property is set
+          JAVA_TOOL_OPTIONS: -Drenderpearl.vulkan.allowcpudevice=true
         run: |
           loaders="fabric neoforge forge"
           if [ "$MINECRAFT" = 1.20.1 ]; then loaders="fabric forge"; fi
