@@ -10,16 +10,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class SharedResourcesConfigTest {
     @TempDir
@@ -70,6 +75,98 @@ class SharedResourcesConfigTest {
             assertInstanceOf(RootedGameDirectoryProvider.class, config.getGlobalDirectory());
             assertTrue(config.getEnabled().isEmpty());
         }
+    }
+
+    private SharedResourcesConfig sharedConfig() {
+        SharedResourcesConfig config = new SharedResourcesConfig();
+        config.setGlobalDirectory(Paths.get("/games/global"));
+        config.setEnabled(saves, true);
+        return config;
+    }
+
+    private void assertShared(SharedResourcesConfig config) {
+        assertEquals(Paths.get("/games/global"),
+                assertInstanceOf(RootedGameDirectoryProvider.class, config.getGlobalDirectory()).getRoot());
+        assertTrue(config.isEnabled(saves));
+    }
+
+    @Test
+    void unreadableConfigIsRestoredFromTheBackup() throws Exception {
+        // Emptied or cut off by a crash, hand-edited badly, or overwritten with zeroes by a power loss
+        String[] damaged = {"", "{ \"globalDirectory\": { \"ro", "not json", "[]", "{ \"enabled\": null }", "\0\0\0\0"};
+        for (String content : damaged) {
+            Path file = dir.resolve("shared-resources.json");
+            sharedConfig().saveConfigFile(file.toFile());
+            Files.writeString(file, content, StandardCharsets.UTF_8);
+
+            assertShared(SharedResourcesConfig.loadConfigFile(file.toFile()));
+            assertEquals(content, Files.readString(dir.resolve("shared-resources.json.broken")), "The damaged file should be kept");
+        }
+    }
+
+    @Test
+    void unreadableConfigWithoutBackupGivesDefaultsAndIsKept() throws Exception {
+        Path file = Files.writeString(dir.resolve("shared-resources.json"), "{ \"globalDirectory\": oops", StandardCharsets.UTF_8);
+
+        SharedResourcesConfig config = SharedResourcesConfig.loadConfigFile(file.toFile());
+        config.saveConfigFile(file.toFile());
+
+        assertTrue(config.getEnabled().isEmpty());
+        assertEquals("{ \"globalDirectory\": oops", Files.readString(dir.resolve("shared-resources.json.broken")));
+    }
+
+    @Test
+    void deletingTheConfigResetsIt() throws Exception {
+        Path file = dir.resolve("shared-resources.json");
+        sharedConfig().saveConfigFile(file.toFile());
+        Files.delete(file);
+
+        assertTrue(SharedResourcesConfig.loadConfigFile(file.toFile()).getEnabled().isEmpty());
+    }
+
+    @Test
+    void savingReplacesTheFileAndLeavesNoTemporaryFiles() throws Exception {
+        Path file = dir.resolve("shared-resources.json");
+        new SharedResourcesConfig().saveConfigFile(file.toFile());
+        sharedConfig().saveConfigFile(file.toFile());
+
+        assertShared(SharedResourcesConfig.loadConfigFile(file.toFile()));
+        try (Stream<Path> files = Files.list(dir)) {
+            assertEquals(Set.of("shared-resources.json", "shared-resources.json.bak"),
+                    files.map(f -> f.getFileName().toString()).collect(Collectors.toSet()));
+        }
+    }
+
+    @Test
+    void failedSaveKeepsThePreviousConfig() throws Exception {
+        Path folder = Files.createDirectory(dir.resolve("config"));
+        Path file = folder.resolve("shared-resources.json");
+        sharedConfig().saveConfigFile(file.toFile());
+
+        // Windows and root ignore this, then the save just works
+        assumeTrue(folder.toFile().setWritable(false) && !Files.isWritable(folder));
+        try {
+            new SharedResourcesConfig().saveConfigFile(file.toFile());
+        } finally {
+            folder.toFile().setWritable(true);
+        }
+        assertShared(SharedResourcesConfig.loadConfigFile(file.toFile()));
+    }
+
+    @Test
+    void savingWritesThroughSymlinks() throws Exception {
+        Path target = Files.writeString(dir.resolve("real.json"), "{}", StandardCharsets.UTF_8);
+        Path link = dir.resolve("shared-resources.json");
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (IOException | UnsupportedOperationException e) {
+            assumeTrue(false, "Symlinks aren't available");
+        }
+
+        sharedConfig().saveConfigFile(link.toFile());
+
+        assertTrue(Files.isSymbolicLink(link));
+        assertShared(SharedResourcesConfig.loadConfigFile(target.toFile()));
     }
 
     @Test

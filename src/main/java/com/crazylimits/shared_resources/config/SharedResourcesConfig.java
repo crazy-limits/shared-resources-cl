@@ -19,10 +19,13 @@ import org.jetbrains.annotations.Nullable;
 
 import java.awt.*;
 import java.io.*;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.*;
 
 @SuppressWarnings("unused")
@@ -149,44 +152,91 @@ public class SharedResourcesConfig implements GameResourceConfig {
     }
 
     /**
-     * Loads config file.
+     * Loads the config file. An empty or malformed one is kept as `.broken`, and the backup of the last saved
+     * config is used instead: falling back to the defaults would point the game away from the shared files.
      *
      * @param file file to load the config file from.
      * @return SharedResourcesConfig object
      */
     static SharedResourcesConfig loadConfigFile(File file) {
-        SharedResourcesConfig config = null;
+        // Without a file there's nothing to recover, deleting the config is how it gets reset
+        if (!file.exists()) return new SharedResourcesConfig();
 
-        if (file.exists()) {
-            // An existing config is present, we should use its values
-            try (BufferedReader fileReader = new BufferedReader(
-                    new InputStreamReader(Files.newInputStream(file.toPath()), StandardCharsets.UTF_8)
-            )) {
-                // Parses the config file and puts the values into config object
-                config = GSON.fromJson(fileReader, SharedResourcesConfig.class);
-            } catch (IOException e) {
-                throw new RuntimeException("Problem occurred when trying to load config: ", e);
-            }
-        }
-        // gson.fromJson() can return null if file is empty
-        if (config == null) {
-            config = new SharedResourcesConfig();
+        SharedResourcesConfig config = parseConfigFile(file);
+        if (config != null) return config;
+
+        File broken = new File(file.getPath() + ".broken");
+        try {
+            Files.copy(file.toPath(), broken.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            SharedResources.LOGGER.error("Couldn't keep a copy of the unreadable config {}", file, e);
         }
 
-        return config;
+        File backup = getBackupFile(file);
+        config = backup.exists() ? parseConfigFile(backup) : null;
+        if (config != null) {
+            SharedResources.LOGGER.warn("Config {} is unreadable, restored it from {}. The unreadable file was kept as {}", file, backup, broken);
+            return config;
+        }
+        SharedResources.LOGGER.error("Config {} is unreadable and has no usable backup, using the defaults. The unreadable file was kept as {}", file, broken);
+        return new SharedResourcesConfig();
+    }
+
+    static File getBackupFile(File file) {
+        return new File(file.getPath() + ".bak");
     }
 
     /**
-     * Saves the config to the given file.
+     * Reads a config file, or returns null if it's empty or malformed.
+     */
+    @Nullable
+    private static SharedResourcesConfig parseConfigFile(File file) {
+        try (BufferedReader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
+            // Null for an empty file
+            SharedResourcesConfig config = GSON.fromJson(reader, SharedResourcesConfig.class);
+            if (config == null || config.globalDirectory == null || config.enabled == null) return null;
+            // Ids that don't parse
+            config.enabled.remove(null);
+            return config;
+        } catch (CharacterCodingException | RuntimeException e) {
+            SharedResources.LOGGER.error("Malformed config {}", file, e);
+            return null;
+        } catch (IOException e) {
+            throw new RuntimeException("Problem occurred when trying to load config: ", e);
+        }
+    }
+
+    /**
+     * Saves the config to the given file, along with a backup. The file is replaced in one step, so a crash
+     * or full disk while saving leaves the previous config in place.
      *
      * @param file file to save config to
      */
     void saveConfigFile(File file) {
-        file.getParentFile().mkdirs();
-        try (Writer writer = new OutputStreamWriter(Files.newOutputStream(file.toPath()), StandardCharsets.UTF_8)) {
-            GSON.toJson(this, writer);
+        Path temp = null;
+        try {
+            byte[] json = GSON.toJson(this).getBytes(StandardCharsets.UTF_8);
+            Files.createDirectories(file.getAbsoluteFile().getParentFile().toPath());
+            // Write through a symlink instead of replacing it
+            Path target = file.exists() ? file.toPath().toRealPath() : file.toPath().toAbsolutePath();
+
+            temp = Files.createTempFile(target.getParent(), SharedResources.MODID, ".tmp");
+            Files.write(temp, json);
+            try {
+                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+            Files.write(getBackupFile(file).toPath(), json);
         } catch (IOException e) {
-            e.printStackTrace();
+            SharedResources.LOGGER.error("Couldn't save the config to {}", file, e);
+        } finally {
+            if (temp != null) {
+                try {
+                    Files.deleteIfExists(temp);
+                } catch (IOException ignored) {
+                }
+            }
         }
     }
 }
