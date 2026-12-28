@@ -84,4 +84,50 @@ class GameResourceHelperTest {
         enabled.add(directory);
         assertEquals(global.resolve("resourcepacks"), GameResourceHelper.getPathOrDefaultFor(directory, fallback));
     }
+
+    @Test
+    void existingFilesAreLeftAlone() throws Exception {
+        enabled.add(directory);
+        enabled.add(file);
+        Path pack = Files.createDirectories(global.resolve("resourcepacks")).resolve("pack.zip");
+        Path options = Files.createDirectories(global.resolve("config/nested")).resolve("options.txt");
+        Files.writeString(pack, "pack");
+        Files.writeString(options, "fov:1.0");
+
+        GameResourceHelper.getPathFor(directory);
+        GameResourceHelper.getPathFor(file);
+
+        assertEquals("pack", Files.readString(pack));
+        assertEquals("fov:1.0", Files.readString(options));
+    }
+
+    @Test
+    void unreachableSharedFolderFallsBackToTheLocalOne(@TempDir Path local) throws Exception {
+        enabled.add(directory);
+        enabled.add(file);
+        // A file in the way can't be turned into a folder, like a drive that isn't connected
+        global = Files.writeString(global.resolve("drive"), "");
+
+        assertNull(GameResourceHelper.getPathFor(directory));
+        assertNull(GameResourceHelper.getPathFor(file));
+        assertEquals(local, GameResourceHelper.getPathOrDefaultFor(file, local));
+
+        // Coming back mid-session must not make the game save local data over the shared files
+        Files.delete(global);
+        assertNull(GameResourceHelper.getPathFor(file));
+    }
+
+    @Test
+    void sharedFolderLostMidSessionKeepsItsPath(@TempDir Path local) throws Exception {
+        enabled.add(file);
+        global = global.resolve("drive");
+        Path shared = GameResourceHelper.getPathFor(file);
+        Files.delete(global.resolve("config/nested"));
+        Files.delete(global.resolve("config"));
+        Files.delete(global);
+        Files.writeString(global, "");
+
+        // Switching to the local file now would save the shared data over it
+        assertEquals(shared, GameResourceHelper.getPathOrDefaultFor(file, local.resolve("options.txt")));
+    }
 }
