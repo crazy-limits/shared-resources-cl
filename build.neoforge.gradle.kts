@@ -96,3 +96,5 @@ tasks {
 configurePublishing("neoforge", tasks.jar.flatMap { it.archiveFile }, sc.current.version, mcReleases) {
     optional("cloth-config")
 }
+
+apply(from = rootProject.file("gradle/quiet-client.gradle.kts")) // music + narrator off in client runs

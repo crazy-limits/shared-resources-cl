@@ -109,6 +109,17 @@ fun Project.configureTests() {
 class SelfTestSetup(val dir: java.io.File) {
     val report = java.io.File(dir, "selftest-report.json")
     val global = java.io.File(dir, "global")
+
+    /**
+     * Files that exist before launch and must still be there, unchanged, after the game has quit:
+     * the player's shared files, and the local ones that sharing hides.
+     */
+    val keptFiles: List<java.io.File> = listOf(global, dir).flatMap { root ->
+        listOf("saves/kept_world/region/r.0.0.mca", "resourcepacks/kept.txt", "datapacks/kept.txt",
+            "screenshots/kept.txt", "config/kept.txt").map { java.io.File(root, it) }
+    } + listOf("servers.dat", "servers.dat_old", "hotbar.nbt").map { java.io.File(dir, it) }
+
+    fun contentOf(file: java.io.File) = "kept ${file.relativeTo(dir).invariantSeparatorsPath}"
 }
 
 fun Project.selfTestSetup(): SelfTestSetup? =
@@ -137,9 +148,14 @@ fun Project.configureSelfTest(runTask: String) {
             val root = setup.global.absolutePath.replace("\\", "\\\\")
             config.writeText("{\n  \"globalDirectory\": { \"root\": \"$root\" },\n  \"enabled\": {\n$enabled\n  }\n}\n")
 
+            setup.keptFiles.forEach {
+                it.parentFile.mkdirs()
+                it.writeText(setup.contentOf(it))
+            }
+
             // An option no version knows, which must survive the game rewriting the shared options.txt
             setup.global.mkdirs()
-            java.io.File(setup.global, "options.txt").writeText("onboardAccessibility:false\nsharedResourcesSelfTest:kept\n")
+            java.io.File(setup.global, "options.txt").writeText("onboardAccessibility:false\nsoundCategory_master:0.0\nsharedResourcesSelfTest:kept\n")
         }
     }
 
@@ -155,6 +171,9 @@ fun Project.configureSelfTest(runTask: String) {
             @Suppress("UNCHECKED_CAST")
             val checks = report["checks"] as List<Map<String, Any>>
             checks.forEach { logger.lifecycle("  ${if (it["passed"] == true) "PASS" else "FAIL"} ${it["name"]}: ${it["detail"]}") }
+            val lost = setup.keptFiles.filter { !it.isFile || it.readText() != setup.contentOf(it) }
+            if (lost.isNotEmpty()) throw org.gradle.api.GradleException("Files were lost or changed for $name: $lost")
+            logger.lifecycle("  PASS existing files: all ${setup.keptFiles.size} still there and unchanged")
             val failed = checks.filter { it["passed"] != true }
             if (checks.isEmpty() || failed.isNotEmpty()) {
                 throw org.gradle.api.GradleException("Self-test failed for $name: ${failed.joinToString { it["name"].toString() }}")

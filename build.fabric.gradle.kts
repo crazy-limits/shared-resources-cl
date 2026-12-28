@@ -123,3 +123,5 @@ tasks {
 configurePublishing("fabric", loomx.modJar.flatMap { it.archiveFile }, sc.current.version, mcReleases) {
     optional("cloth-config", "modmenu")
 }
+
+apply(from = rootProject.file("gradle/quiet-client.gradle.kts")) // music + narrator off in client runs

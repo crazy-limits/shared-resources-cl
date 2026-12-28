@@ -10,6 +10,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.ServerList;
 import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.server.packs.repository.ServerPacksSource;
@@ -101,7 +102,7 @@ public final class SelfTest {
             Path file = shared(GameResources.OPTIONS);
             String options = Files.readString(file, StandardCharsets.UTF_8);
             require(options.contains("fov:"), file + " wasn't written by the game");
-            require(options.contains(KEPT_OPTION + ":"), "unknown option " + KEPT_OPTION + " was dropped from " + file);
+            require(options.contains(KEPT_OPTION + ":kept"), "unknown option " + KEPT_OPTION + " was dropped from " + file);
             return "saved to " + file + ", unknown options kept";
         });
 
@@ -140,9 +141,22 @@ public final class SelfTest {
             Path file = shared(GameResources.SERVERS);
             ServerList servers = new ServerList(minecraft);
             servers.load();
+            servers.add(server("Kept"), false);
             servers.save();
             require(Files.isRegularFile(file), "server list wasn't saved to " + file);
-            return "saved to " + file;
+
+            // Another version adding a server must keep the ones already there, and a backup of the old list
+            ServerList other = new ServerList(minecraft);
+            other.load();
+            other.add(server("Added"), false);
+            other.save();
+            ServerList reloaded = new ServerList(minecraft);
+            reloaded.load();
+            require(reloaded.size() == 2 && reloaded.get(0).name.equals("Kept") && reloaded.get(1).name.equals("Added"),
+                    "servers were lost from " + file + ", " + reloaded.size() + " left");
+            Path backup = file.resolveSibling(file.getFileName() + "_old");
+            require(Files.isRegularFile(backup), "no backup of the server list at " + backup);
+            return "saved to " + file + ", existing servers kept";
         });
 
         check("hotbars", () -> {
@@ -175,6 +189,13 @@ public final class SelfTest {
         Path path = GameResourceHelper.getPathFor(resource);
         require(path != null, resource.getDefaultPath() + " isn't shared, is the self-test config in place?");
         return path;
+    }
+
+    private static ServerData server(String name) {
+        //? if >=1.20.2 {
+        return new ServerData(name, "localhost", ServerData.Type.OTHER);
+        //?} else
+        /*return new ServerData(name, "localhost", false);*/
     }
 
     private static void writePack(Path dir) throws IOException {
